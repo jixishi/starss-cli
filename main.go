@@ -75,11 +75,13 @@ func skillText() string {
 }
 
 func printGlobalHelp() {
-	out := `Starss API CLI — 标准 OpenAI 格式文生图与图编辑（b64_json 自动保存为本地 PNG）
+	out := `Starss API CLI — OpenAI 格式文生图/图编辑与 H3 视频生成/超分（图像 b64_json 自动保存为本地 PNG，视频自动保存为 MP4）
 
 用法:
   starss-cli image "<提示词>" [options]                        文生图
   starss-cli edit  "<编辑要求>" --image <输入图> [options]      图编辑
+  starss-cli video "<提示词>" [options]                        H3 视频生成（MiniMax-H3 / minimax-h3-1440p）
+  starss-cli upscale <视频URL> [options]                       已有视频自动 1440P 超分（auto-hd）
   starss-cli cf [options]                                      测速 Cloudflare 优选 IP 并写入 hosts
   starss-cli -skill                                            输出内嵌的 Agent Skill 指南
   starss-cli <命令> --help                                     查看子命令参数
@@ -98,6 +100,26 @@ func printGlobalHelp() {
 图编辑专属选项:
   -i, --image <文件>         输入图片，可重复传入多张参考图
   --mask <文件>              可选蒙版 PNG（透明区域表示要编辑的位置）
+
+H3 视频与超分：
+  starss-cli video "<提示词>" [options]                       H3 视频生成
+  starss-cli upscale <视频URL> [options]                      已有视频独立 1440P 超分（auto-hd）
+  视频模型:
+    MiniMax-H3             支持 768P、2K、1440P；1440P 为生成+超分两阶段
+    minimax-h3-1440p       固定 1440P 自动超分流程
+    auto-hd                独立超分（通过 upscale 命令）
+  视频选项:
+    -m, --model <模型>      MiniMax-H3 或 minimax-h3-1440p（默认 MiniMax-H3）
+    --duration <秒>         H3 时长 1-15 整数（默认 5）；upscale 可选，建议接近源视频时长
+    --resolution <档位>     H3: 768P、2K、1440P；upscale: 2k（固定输出 1440P）
+    --ratio <比例>          H3 画面比例：16:9、9:16、adaptive 等（纯文本默认 16:9）
+    --image <URL>           首帧图片 URL（H3 图生视频）
+    --last-image <URL>      尾帧图片 URL（H3 图生视频）
+    -o, --output <out.mp4>  输出 MP4 路径或目录（默认 video-时间戳.mp4）
+    --no-wait               只提交任务，不等待完成
+    --task-id <任务ID>      查询已有任务并等待、下载
+    --poll-interval <时长>  轮询间隔（默认 5s）
+    --timeout <时长>        等待超时（默认 30m）
 
 Cloudflare 优选 IP（hosts）:
   starss-cli cf [options]    自动测速 Cloudflare 优选 IP 并写入 hosts（默认域名 ` + cfDefaultHost + `）
@@ -118,6 +140,9 @@ Cloudflare 优选 IP（hosts）:
   starss-cli image "赛博朋克城市夜景" --resolution 2K --ratio 16:9 -o city.png
   starss-cli edit "把背景换成雪景" --image photo.png -o snowy.png
   starss-cli edit "把红色圆形改成蓝色" --image a.png --resolution 1K --ratio 1:1 -n 2 -o out.png
+  starss-cli video "一只红色小球缓慢滚过白色桌面，镜头固定" --resolution 768P --duration 5 -o ball.mp4
+  starss-cli video "海边日落的延时摄影，镜头缓慢推进" --model minimax-h3-1440p --duration 5 -o sunset.mp4
+  starss-cli upscale https://example.com/source.mp4 --duration 3 -o hd.mp4
   starss-cli cf --dry-run
   starss-cli cf
   starss-cli -skill
@@ -139,6 +164,10 @@ func main() {
 		runImage(os.Args[2:])
 	case "edit", "edits":
 		runEdit(os.Args[2:])
+	case "video", "videos", "h3":
+		runVideo(os.Args[2:])
+	case "upscale", "video-upscale", "auto-hd", "hd":
+		runUpscale(os.Args[2:])
 	case "cf", "cf-best", "cfhosts":
 		runCF(os.Args[2:])
 	case "-skill", "--skill", "skill":

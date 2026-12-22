@@ -1,24 +1,27 @@
 ---
-name: starss-image-cli
-description: 使用 starss-cli 调用 Starss API 的标准 OpenAI 图像接口进行文生图和图编辑，以及测试 Cloudflare 优选 IP 并写入 hosts；当用户要求生成图片、画图、改图、换背景、局部编辑、风格转换、多参考图合成、Cloudflare 优选 IP 或 hosts 加速时使用。
+name: starss-cli
+description: 使用 starss-cli 调用 Starss API：标准 OpenAI 图像接口（文生图、图编辑）、H3 视频生成与 auto-hd 超分（OpenAI 视频接口 /v1/videos），以及测试 Cloudflare 优选 IP 并写入 hosts；当用户要求生成图片、改图、生成视频、视频超分 1440P、Cloudflare 优选 IP 或 hosts 加速时使用。
 ---
 
-# Starss 图像 CLI（starss-cli）
+# Starss API CLI（starss-cli）
 
-`starss-cli` 封装 Starss API 的两个标准 OpenAI 兼容图像接口：
+`starss-cli` 封装 Starss API 的兼容接口：
 
 - 文生图：`POST /v1/images/generations`（JSON）
 - 图编辑：`POST /v1/images/edits`（multipart/form-data）
+- H3 视频生成：`POST /v1/videos` → `GET /v1/videos/{id}` → `GET /v1/videos/{id}/content`
+- auto-hd 视频超分：同样走 OpenAI 视频接口，模型为 `auto-hd`
 
-接口返回 `b64_json`，CLI 会自动解码、校验并保存为本地 PNG 文件。
+图像接口返回 `b64_json`，CLI 会自动解码、校验并保存为本地 PNG 文件；视频任务由 CLI 自动轮询并下载保存为本地 MP4 文件。
 
 ## 何时使用
 
 - 用户要求生成图片、画图、文生图、海报、插画、封面、头像、壁纸、产品图等。
 - 用户要求修改已有图片：换背景、改颜色、增删元素、局部重绘、风格转换、参考图改图、多图合成等。
-- 用户明确要求“用 Starss 生图 / 编辑图片”或要求调用 `starss-cli`。
+- 用户要求生成视频、文生视频、图生视频、H3 视频、1440P 视频，或把已有视频超分到 1440P/2K。
+- 用户明确要求“用 Starss 生图 / 编辑图片 / 生成视频 / 视频超分”或要求调用 `starss-cli`。
 - 用户要求测试 Cloudflare 优选 IP、优化网关域名解析或写入 hosts。
-- 不适用：视频、音频、对话；图像接口只做文生图和图编辑，另有 `cf` 子命令处理 Cloudflare 优选 IP。
+- 不适用：纯音频生成、对话补全；本 CLI 只处理图像、视频和 Cloudflare hosts，另有 `cf` 子命令处理 Cloudflare 优选 IP。
 
 ## 前置条件
 
@@ -37,6 +40,12 @@ starss-cli image "<提示词>" [选项]
 # 图编辑（至少一张输入图）
 starss-cli edit "<编辑要求>" --image <输入图> [--image <参考图2> ...] [--mask <蒙版.png>] [选项]
 
+# H3 视频生成（提示词，默认模型 MiniMax-H3）
+starss-cli video "<提示词>" [--model MiniMax-H3|minimax-h3-1440p] [--resolution 768P|2K|1440P] [--duration 5] [选项]
+
+# 已有视频自动 1440P 超分（auto-hd）
+starss-cli upscale <视频URL> [--duration 秒] [-o out.mp4] [选项]
+
 # Cloudflare 优选 IP 并写入 hosts
 starss-cli cf [选项]
 
@@ -45,6 +54,8 @@ starss-cli -skill
 starss-cli --help
 starss-cli image --help
 starss-cli edit --help
+starss-cli video --help
+starss-cli upscale --help
 starss-cli cf --help
 ```
 
@@ -96,6 +107,56 @@ starss-cli cf --help
 - 图编辑只给 `--resolution`：尽量沿用第一张输入图的画面比例（取最接近的支持比例）；无法读取比例时要求同时指定 `--ratio`。
 - 两者都不给：不发送 `size`，由模型决定（文生图通常为 1K/1:1，图编辑通常沿用输入图尺寸）。
 - 直接给 `--size`：原样传给 API，可写 `2048x1152`、`auto` 等；不要与 `--resolution`/`--ratio` 同时使用。
+
+## 视频命令（H3 / auto-hd）
+
+### video — H3 视频生成
+
+```bash
+starss-cli video "<提示词>" [选项]
+```
+
+- 模型：`MiniMax-H3`（默认，支持 `768P`、`2K`、`1440P`）或 `minimax-h3-1440p`（固定 `1440P` 自动超分流程）。
+- 时长：`--duration` 为 1–15 的整数秒，默认 5。
+- 分辨率：`--resolution` 可选 `768P`、`2K`、`1440P`；不指定时按模型默认（`MiniMax-H3` 默认 768P，`minimax-h3-1440p` 固定 1440P）。`1440P`/`minimax-h3-1440p` 为生成 + 超分两阶段，按秒计费。
+- 比例：`--ratio` 可选 `16:9`、`9:16`、`adaptive` 等；纯文本未指定时默认 `16:9`。
+- 首尾帧：`--image <URL>` 传首帧图片 URL，`--last-image <URL>` 传尾帧图片 URL（用于图生视频；需可公开访问的 URL）。
+- 输出：`-o/--output <out.mp4>` 指定 mp4 路径或目录；不指定时生成 `video-YYYYMMDD-HHMMSS.mp4`。
+- `--no-wait`：只提交任务并打印任务 ID，不等待完成；`--task-id <任务ID>`：跳过提交，继续轮询已有任务并下载。
+- 轮询参数：`--poll-interval` 默认 5s，`--timeout` 默认 30m。
+
+```bash
+# 768P 文本生成视频
+starss-cli video "一只红色小球缓慢滚过白色桌面，镜头固定" --resolution 768P --duration 5 -o ball.mp4
+
+# 自动 1440P 两阶段
+starss-cli video "海边日落延时摄影" --model minimax-h3-1440p --duration 5 -o sunset.mp4
+
+# 2K/1440P + 首帧图片
+starss-cli video "镜头缓缓推进，人物微笑" --resolution 1440P --duration 3 --image https://cdn.example/first.png -o shot.mp4
+
+# 只提交，稍后继续
+starss-cli video "城市夜景延时" --no-wait -o city.mp4
+starss-cli video --task-id <任务ID> -o city.mp4
+```
+
+### upscale — 已有视频独立超分（auto-hd）
+
+```bash
+starss-cli upscale <视频URL> [--duration 秒] [--resolution 2k] [-o out.mp4] [选项]
+```
+
+- 模型固定使用 `auto-hd`；源视频必须是可公开读取的 HTTPS 地址（不能是本机路径或需要登录的地址）。
+- `--duration` 可选，可带小数、最长 86400 秒；建议填写接近源视频的实际时长，省略时服务端按 60 秒提示占位，最终按成品实际秒数结算。
+- `--resolution` 当前仅支持 `2k`（成品目标 1440P，如 16:9 为 2560×1440）。
+- 完成后 CLI 自动下载并保存 MP4，打印 `✅ 已保存: <绝对路径> (MP4, ..., 任务: <id>)`。
+
+```bash
+starss-cli upscale https://example.com/source.mp4 --duration 3 -o hd.mp4
+```
+
+- 视频任务在提交后异步执行，可能需要数分钟；遇到网络/API 错误时把 stderr 如实告诉用户，不要重复提交同一任务（避免重复计费）。
+- 需要中断后恢复时，用 `--task-id` 继续轮询并下载，不要重新生成。
 
 ## 输出文件
 
@@ -190,7 +251,8 @@ starss-cli cf --samples 1024 --concurrency 48 --timeout 3s
 
 ## 注意事项
 
-- 文生图和图编辑按张计费，不要重复提交相同请求，不要无意义地批量生成。
+- 文生图和图编辑按张计费；H3 视频按秒计费，1440P/auto 1440P 为生成+超分两阶段、auto-hd 独立超分按成品实际秒数计费，不要重复提交相同请求或无意义批量生成。
+- H3 视频时长只能是 1–15 的整数秒；`minimax-h3-1440p` 只能使用 1440P；`auto-hd` 源视频必须是 HTTPS 地址。
 - 图编辑的 `--image` 必须是本地可读文件路径；多张参考图重复传 `--image`，CLI 会用 `image[]` 字段提交。
 - `--mask` 必须是 PNG，且与输入图尺寸一致；透明区域表示要编辑的位置。
 - `--quality` 会原样传给 API；模型不支持该档位时由 API 报错，按 stderr 反馈处理。

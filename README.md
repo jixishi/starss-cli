@@ -1,6 +1,6 @@
 # starss-cli
 
-Starss API 的命令行工具：用标准 OpenAI 图像接口完成 **文生图** 和 **图编辑**，也支持测试 Cloudflare 优选 IP 并写入 hosts。
+Starss API 的命令行工具：用标准 OpenAI 接口完成 **文生图**、**图编辑**、**H3 视频生成** 和 **auto-hd 视频超分**，也支持测试 Cloudflare 优选 IP 并写入 hosts。
 
 - GitHub：[https://github.com/jixishi/starss-cli](https://github.com/jixishi/starss-cli)
 - 文档：[https://api.starss.cc/docs#cli](https://api.starss.cc/docs#cli)
@@ -10,6 +10,9 @@ Starss API 的命令行工具：用标准 OpenAI 图像接口完成 **文生图*
 
 - **文生图**：调用 `POST /v1/images/generations`，兼容标准 OpenAI 图像请求格式。
 - **图编辑**：调用 `POST /v1/images/edits`（multipart/form-data），支持多张参考图和蒙版。
+- **H3 视频生成**：调用 `POST /v1/videos`，支持 `MiniMax-H3`（768P/2K/1440P）和 `minimax-h3-1440p`（自动 1440P 两阶段），支持首尾帧图片 URL。
+- **视频超分**：`upscale` 子命令调用 `auto-hd`，把已有 HTTPS 视频独立超分为 1440P。
+- **异步轮询与下载**：视频任务自动轮询状态并在完成后下载 MP4；支持 `--no-wait` 只提交、`--task-id` 断点续查。
 - **本地 PNG 输出**：自动解码 `b64_json` 并保存为 PNG；JPEG/GIF 会自动转换成真正的 PNG。
 - **尺寸换算**：支持 `1K/2K/4K` 与 15 种画面比例，自动换算成标准 `WxH` 像素值。
 - **Cloudflare 优选 IP**：`cf` 子命令自动测速并安全写入系统 hosts。
@@ -90,6 +93,30 @@ starss-cli edit "把背景换成雪山日落" --image photo.png --resolution 2K 
 starss-cli edit "把红色圆形改成蓝色" --image a.png --image b.png --mask mask.png -o out.png
 ```
 
+### H3 视频生成
+
+```bash
+# 768P 文生视频（默认模型 MiniMax-H3，默认时长 5 秒）
+starss-cli video "一只红色小球缓慢滚过白色桌面，镜头固定" --resolution 768P --duration 5 -o ball.mp4
+
+# 自动 1440P 生成 + 超分两阶段
+starss-cli video "海边日落延时摄影，镜头缓慢推进" --model minimax-h3-1440p --duration 5 -o sunset.mp4
+
+# 2K/1440P + 首帧图片
+starss-cli video "镜头缓缓推进，人物微笑" --resolution 1440P --duration 3 --image https://cdn.example/first.png -o shot.mp4
+
+# 只提交任务，稍后用 --task-id 查询并下载
+starss-cli video "城市夜景延时" --no-wait -o city.mp4
+starss-cli video --task-id <任务ID> -o city.mp4
+```
+
+### 已有视频超分（auto-hd）
+
+```bash
+# 将公开可访问的 HTTPS 视频超分为 1440P（resolution 参数固定为 2k）
+starss-cli upscale https://example.com/source.mp4 --duration 3 -o hd.mp4
+```
+
 ### Cloudflare 优选 IP
 
 ```bash
@@ -109,6 +136,8 @@ starss-cli cf --host api.starss.cc --samples 1024 --concurrency 48 --timeout 3s
 starss-cli --help
 starss-cli image --help
 starss-cli edit --help
+starss-cli video --help
+starss-cli upscale --help
 starss-cli cf --help
 starss-cli -skill
 ```
@@ -152,6 +181,46 @@ starss-cli edit "<编辑要求>" --image <输入图> [选项]
 | --- | --- |
 | `-i, --image <文件>` | 输入图片路径，可重复传入多张参考图 |
 | `--mask <文件>` | 蒙版 PNG，透明区域表示要编辑的位置 |
+
+### video — H3 视频生成
+
+```bash
+starss-cli video "<提示词>" [选项]
+```
+
+| 选项 | 说明 |
+| --- | --- |
+| `-m, --model <模型>` | `MiniMax-H3`（默认）或 `minimax-h3-1440p` |
+| `--duration <秒>` | 视频时长，1–15 的整数秒，默认 5 |
+| `--resolution <档位>` | `768P`、`2K`、`1440P`；不指定时 `MiniMax-H3` 默认 768P，`minimax-h3-1440p` 固定 1440P |
+| `--ratio <比例>` | 画面比例，如 `16:9`、`9:16`、`adaptive`；纯文本未指定时默认 `16:9` |
+| `--image <URL>` | 首帧图片 URL（图生视频） |
+| `--last-image <URL>` | 尾帧图片 URL（图生视频） |
+| `-o, --output <out.mp4>` | 输出 MP4 路径或目录；默认 `video-YYYYMMDD-HHMMSS.mp4` |
+| `--no-wait` | 只提交任务，不等待完成和下载 |
+| `--task-id <任务ID>` | 查询已有任务，等待完成并下载（跳过提交） |
+| `--poll-interval <时长>` | 轮询间隔，默认 `5s` |
+| `--timeout <时长>` | 等待超时，默认 `30m` |
+| `--api-key <key>` | 覆盖环境变量中的 API Key |
+| `--base-url <url>` | 覆盖 API 根地址（默认已含 `/v1`） |
+
+视频任务流程：`POST /v1/videos` 创建任务 → `GET /v1/videos/{id}` 轮询状态 → 完成后 `GET /v1/videos/{id}/content` 下载并保存为 MP4。`minimax-h3-1440p` 和 `1440P`/2K 自动流程为生成+超分两阶段，按秒计费。
+
+### upscale — 视频超分（auto-hd）
+
+```bash
+starss-cli upscale <视频URL> [选项]
+```
+
+| 选项 | 说明 |
+| --- | --- |
+| `--video-url <URL>` | 源视频 HTTPS URL；也可直接作为第一个位置参数 |
+| `--duration <秒>` | 源视频时长（可选，可含小数，最长 86400）；建议接近源视频实际时长 |
+| `--resolution <档位>` | 当前仅支持 `2k`（成品目标 1440P） |
+| `-o, --output <out.mp4>` | 输出 MP4 路径或目录；默认 `video-YYYYMMDD-HHMMSS.mp4` |
+| `--no-wait` / `--task-id` / `--poll-interval` / `--timeout` | 同 `video` 命令 |
+
+源视频必须是可公开读取的 HTTPS 地址（不能是本机文件路径或需要登录的页面地址）；支持常见视频扩展名（建议 `.mp4`）。
 
 ### cf — Cloudflare 优选 IP
 
@@ -246,6 +315,9 @@ starss-cli -skill > SKILL.md
 - **API 返回 401**：检查 API Key 是否正确、是否已复制完整，以及是否在 Starss API 控制台启用。
 - **图编辑提示缺少图片**：图编辑必须至少传入一张 `--image`（或 `-i`）。
 - **提示 `--size` 与分辨率/比例冲突**：`--size` 与 `--resolution`/`--ratio` 只能选一种方式。
+- **视频时长报错**：`video` 的 `--duration` 必须是 1–15 整数秒；`upscale` 的 `--duration` 可省略或填接近源视频时长的正数。
+- **视频任务失败或超时**：确认分组/模型可用；任务已提交时用 `--task-id <任务ID>` 继续查询和下载，不要重复提交。
+- **视频下载为空或失败**：确认任务状态为 completed，并且当前 API Key 与提交任务的 Key 相同。
 - **无法写入 hosts**：请使用管理员/root 权限运行，或用 `--hosts` 指定可写文件。
 - **生成的图片规格不符合预期**：确认 `--resolution`、`--ratio` 与 `--size` 没有混用。
 
@@ -263,6 +335,8 @@ STARSS_API_KEY=sk-xxx STARSS_LIVE_TEST=1 go test -v -run TestLive ./...
 
 - `main.go`：入口、全局帮助、参数解析。
 - `image.go`：文生图与图编辑请求、尺寸换算、PNG 保存。
+- `video.go`：H3 视频生成、auto-hd 视频超分、轮询与 MP4 下载。
+- `video_test.go`：视频命令单元测试与本地 mock 端到端测试。
 - `cf.go`：Cloudflare 候选 IP 测速与 hosts 写入。
 - `models.go`：从 `/api/pricing` 动态读取图像模型列表。
 - `skill.md`：内嵌 Agent Skill 指南。

@@ -21,7 +21,7 @@ func TestGlobalHelp(t *testing.T) {
 		if res.exitCode != 0 {
 			t.Fatalf("args %v exit=%d stderr=%s", args, res.exitCode, res.stderr)
 		}
-		for _, want := range []string{"Starss API CLI", "image", "edit", "cf", "Cloudflare", "-skill", "STARSS_API_KEY", "openai-upscale/gpt-image-2.6", "16:9", "b64_json", "动态获取失败"} {
+		for _, want := range []string{"Starss API CLI", "image", "edit", "video", "upscale", "MiniMax-H3", "auto-hd", "cf", "Cloudflare", "-skill", "STARSS_API_KEY", "openai-upscale/gpt-image-2.6", "16:9", "b64_json", "动态获取失败"} {
 			if !strings.Contains(res.stdout, want) {
 				t.Errorf("全局帮助应包含 %q", want)
 			}
@@ -63,11 +63,17 @@ func TestSkillOutput(t *testing.T) {
 			t.Fatalf("%s exit=%d stderr=%s", arg, res.exitCode, res.stderr)
 		}
 		for _, want := range []string{
-			"name: starss-image-cli",
+			"name: starss-cli",
 			"POST /v1/images/generations",
 			"POST /v1/images/edits",
+			"POST /v1/videos",
 			"starss-cli image",
 			"starss-cli edit",
+			"starss-cli video",
+			"starss-cli upscale",
+			"MiniMax-H3",
+			"minimax-h3-1440p",
+			"auto-hd",
 			"starss-cli cf",
 			"Cloudflare 优选 IP 写入 hosts",
 			"starss-cli cf-best",
@@ -89,7 +95,7 @@ func TestSkillOutput(t *testing.T) {
 			t.Errorf("%s 输出与 -skill 不一致", arg)
 		}
 	}
-	if !strings.HasPrefix(first, "---\nname: starss-image-cli\n") {
+	if !strings.HasPrefix(first, "---\nname: starss-cli\n") {
 		t.Errorf("skill 应以 YAML frontmatter 开头")
 	}
 }
