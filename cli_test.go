@@ -34,7 +34,7 @@ func TestSubcommandHelp(t *testing.T) {
 	if imageRes.exitCode != 0 {
 		t.Fatalf("image --help exit=%d stderr=%s", imageRes.exitCode, imageRes.stderr)
 	}
-	for _, want := range []string{"用法: starss-cli image", "-prompt", "-resolution", "-ratio", "-size", "-output", "-model", "-quality", "-api-key", "-base-url", "-n", "16:9"} {
+	for _, want := range []string{"用法: starss-cli image", "-prompt", "-resolution", "-ratio", "-size", "-output", "-model", "-quality", "-api-key", "-base-url", "-timeout", "-n", "16:9"} {
 		if !strings.Contains(imageRes.stdout, want) {
 			t.Errorf("image --help 应包含 %q", want)
 		}
@@ -48,7 +48,7 @@ func TestSubcommandHelp(t *testing.T) {
 	if editRes.exitCode != 0 {
 		t.Fatalf("edit --help exit=%d stderr=%s", editRes.exitCode, editRes.stderr)
 	}
-	for _, want := range []string{"用法: starss-cli edit", "-image", "-mask", "-prompt", "-resolution", "-ratio", "-size", "-output", "-model", "-quality"} {
+	for _, want := range []string{"用法: starss-cli edit", "-image", "-mask", "-prompt", "-resolution", "-ratio", "-size", "-output", "-model", "-quality", "-timeout"} {
 		if !strings.Contains(editRes.stdout, want) {
 			t.Errorf("edit --help 应包含 %q", want)
 		}
@@ -585,6 +585,27 @@ func TestAliases(t *testing.T) {
 	})
 }
 
+func TestHeartbeatPaddedImageResponse(t *testing.T) {
+	img := makeTestPNG(t, 24, 16, color.RGBA{20, 30, 40, 255})
+	body := "   \n\t  " + fmt.Sprintf(`{"created":1,"data":[{"b64_json":%q}]}`, b64(img))
+	srv := startServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, " ")
+		w.(http.Flusher).Flush()
+		_, _ = io.WriteString(w, body[2:])
+	})
+	dir := t.TempDir()
+	res := runCli(t, dir, []string{"image", "heartbeat", "-o", "heartbeat.png", "--timeout", "10s"}, map[string]string{"STARSS_API_KEY": "sk-test", "STARSS_BASE_URL": srv.URL})
+	if res.exitCode != 0 {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", res.exitCode, res.stdout, res.stderr)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "heartbeat.png"))
+	if err != nil || !bytes.Equal(data, img) {
+		t.Fatalf("heartbeat.png 内容不符 err=%v", err)
+	}
+}
+
 func TestAPIErrorResponses(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -649,6 +670,7 @@ func TestValidationErrors(t *testing.T) {
 		{"image missing prompt", []string{"image"}, keyEnv, []string{"请提供图像描述"}},
 		{"edit missing prompt", []string{"edit", "--image", "a.png"}, keyEnv, []string{"请提供图像描述"}},
 		{"missing api key", []string{"image", "x"}, nil, []string{"STARSS_API_KEY 未设置"}},
+		{"zero timeout", []string{"image", "x", "--timeout", "0s"}, keyEnv, []string{"--timeout"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

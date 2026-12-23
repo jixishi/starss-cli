@@ -26,6 +26,8 @@ import (
 
 const responseFormatB64 = "b64_json"
 
+const defaultImageTimeout = 15 * time.Minute
+
 const supportedRatios = "1:1、3:2、2:3、4:3、3:4、5:4、4:5、16:9、9:16、2:1、1:2、21:9、9:21、3:1、1:3"
 
 type sizePreset struct {
@@ -100,6 +102,7 @@ type requestOptions struct {
 	output     string
 	apiKey     string
 	baseURL    string
+	timeout    time.Duration
 	n          int
 }
 
@@ -128,7 +131,14 @@ type savedFile struct {
 }
 
 func newHTTPClient() *http.Client {
-	return &http.Client{Timeout: 15 * time.Minute}
+	return newHTTPClientWithTimeout(defaultImageTimeout)
+}
+
+func newHTTPClientWithTimeout(timeout time.Duration) *http.Client {
+	if timeout <= 0 {
+		timeout = defaultImageTimeout
+	}
+	return &http.Client{Timeout: timeout}
 }
 
 func normalizeBaseURL(raw string) string {
@@ -364,6 +374,9 @@ func parseImageResponse(statusCode int, body []byte) (*imageResponse, error) {
 	if statusCode < http.StatusOK || statusCode >= http.StatusMultipleChoices {
 		return nil, statusError(statusCode, body)
 	}
+	// Long image generations may carry whitespace heartbeat bytes before
+	// the JSON document (used to keep Cloudflare/proxies from timing out).
+	body = bytes.TrimSpace(body)
 	var resp imageResponse
 	if err := json.Unmarshal(body, &resp); err != nil {
 		return nil, fmt.Errorf("API 返回了无效的 JSON (HTTP %d): %v；响应: %s", statusCode, err, snippet(body))
@@ -639,6 +652,7 @@ func bindRequestFlags(fs *flag.FlagSet, opts *requestOptions, promptFlag *string
 	fs.StringVar(&opts.quality, "quality", "", "可选画质，原样传给 API（如 low/medium/high/auto）")
 	fs.StringVar(&opts.apiKey, "api-key", "", "API Key（默认读取环境变量 "+apiKeyEnv+"）")
 	fs.StringVar(&opts.baseURL, "base-url", defaultBaseURLValue(), "API 根地址")
+	fs.DurationVar(&opts.timeout, "timeout", defaultImageTimeout, "请求与生成等待超时（长耗时生图由服务端自动保活）")
 }
 
 func runImage(args []string) {
@@ -675,11 +689,15 @@ func runImage(args []string) {
 	if err := validateOutputOption(opts.output); err != nil {
 		die(err)
 	}
+	if opts.timeout <= 0 {
+		die("--timeout 必须大于 0")
+	}
 	opts.prompt = prompt
 	opts.size = size
 	key := getAPIKey(opts.apiKey)
 	fmt.Println("⏳ 正在生成图像 ...")
-	resp, err := generateImages(httpClient, opts.baseURL, key, generationRequest{
+	client := newHTTPClientWithTimeout(opts.timeout)
+	resp, err := generateImages(client, opts.baseURL, key, generationRequest{
 		Model:          strings.TrimSpace(opts.model),
 		Prompt:         opts.prompt,
 		N:              opts.n,
@@ -747,11 +765,15 @@ func runEdit(args []string) {
 	if err := validateOutputOption(opts.output); err != nil {
 		die(err)
 	}
+	if opts.timeout <= 0 {
+		die("--timeout 必须大于 0")
+	}
 	opts.prompt = prompt
 	opts.size = size
 	key := getAPIKey(opts.apiKey)
 	fmt.Println("⏳ 正在编辑图像 ...")
-	resp, err := editImages(httpClient, opts.baseURL, key, editRequest{
+	client := newHTTPClientWithTimeout(opts.timeout)
+	resp, err := editImages(client, opts.baseURL, key, editRequest{
 		Model:          strings.TrimSpace(opts.model),
 		Prompt:         opts.prompt,
 		N:              opts.n,

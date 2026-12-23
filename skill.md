@@ -12,7 +12,7 @@ description: 使用 starss-cli 调用 Starss API：标准 OpenAI 图像接口（
 - H3 视频生成：`POST /v1/videos` → `GET /v1/videos/{id}` → `GET /v1/videos/{id}/content`
 - auto-hd 视频超分：同样走 OpenAI 视频接口，模型为 `auto-hd`
 
-图像接口返回 `b64_json`，CLI 会自动解码、校验并保存为本地 PNG 文件；视频任务由 CLI 自动轮询并下载保存为本地 MP4 文件。
+图像接口返回 `b64_json`，CLI 会自动解码、校验并保存为本地 PNG 文件；长耗时生图/图编辑由服务端自动发送保活心跳，CLI 会持续等待并正确解析最终 JSON（默认超时 15 分钟，可用 `--timeout` 调整）；视频任务由 CLI 自动轮询并下载保存为本地 MP4 文件。
 
 ## 何时使用
 
@@ -76,6 +76,7 @@ starss-cli cf --help
 | `--mask <文件>` | 仅图编辑：蒙版 PNG，透明区域表示要编辑的位置 |
 | `--api-key <key>` | 可选，覆盖环境变量中的 API Key |
 | `--base-url <url>` | 可选，覆盖 API 根地址（默认已含 `/v1`） |
+| `--timeout <时长>` | 可选，请求与生成等待超时，默认 `15m` |
 
 ## 尺寸：分辨率 + 比例
 

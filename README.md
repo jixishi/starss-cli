@@ -148,6 +148,7 @@ starss-cli -skill
 
 - 提示词可以写成第一个位置参数，也可以用 `-p` / `--prompt` 传入；包含空格、引号或中文标点时请用引号包裹。
 - 至少需要设置 `STARSS_API_KEY`（或 `NEWAPI_API_KEY`），也可以用 `--api-key` 临时传入。
+- 长耗时生图/图编辑由服务端自动发送保活心跳，CLI 会持续等待并正确解析最终 JSON；请求超时默认 15 分钟，可用 `--timeout` 调整。
 
 ### image — 文生图
 
@@ -174,6 +175,7 @@ starss-cli edit "<编辑要求>" --image <输入图> [选项]
 | `-q, --quality <档位>` | 可选画质，原样传给 API，例如 `low`、`medium`、`high`、`auto` |
 | `--api-key <key>` | 覆盖环境变量中的 API Key |
 | `--base-url <url>` | 覆盖 API 根地址（默认已含 `/v1`） |
+| `--timeout <时长>` | 请求与生成等待超时，默认 `15m`；长耗时生图由服务端自动保活 |
 
 ### edit 专属选项
 

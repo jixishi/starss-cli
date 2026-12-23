@@ -96,6 +96,7 @@ func printGlobalHelp() {
   -q, --quality <档位>       可选画质，原样传给 API（如 low/medium/high/auto）
   --api-key <key>            可选，默认读取环境变量 STARSS_API_KEY
   --base-url <url>           可选，默认 ` + defaultBaseURL + `
+  --timeout <时长>           图像/图编辑请求与等待超时（默认 15m；长耗时生图由服务端自动心跳保活）
 
 图编辑专属选项:
   -i, --image <文件>         输入图片，可重复传入多张参考图
